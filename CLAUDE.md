@@ -118,3 +118,27 @@ current-state section fresh.
 ## TEMP INSTRUCTIONS
 
 use only 12 agents at a time. make sure that it's work is interuption reselient, so if the llm is stopped by usage credits, it can pick up again later.  let me know if there are any concerns before you start.
+
+## CURRENT GOALS (small-cap point-in-time float)
+
+**Deliverable:** a point-in-time **free float** for **non-OTC US small-cap** stocks, for
+**every trading day**, ultimately **~3 years** — built by the cost-effective §16 system
+(recipe cache + event-driven recompute + holder registry + deterministic leg + thin LLM
+tail: derive a recipe once, replay it free every day until an exclusion-changing filing
+fires a re-derive). **Small-cap accuracy is the top priority** — small caps ARE the hard
+tail (foreign/ADS, reverse splits, multi-class, micro-cap dilution).
+
+**Benchmark:** score accuracy vs the **1,025 LLM-derived labels** (`float_is.csv`, ~95%
+accurate vs DT, on the right dates) — NOT DT (DT = coarse single-date O/S cross-check only).
+
+**Current state:** system built + audited (float24). Cold/unwarmed accuracy on the hard
+small-cap tail ≈ **71% within-10%** (lower bound vs labels, after the gate + dossier fixes);
+warm-replay path ≈ **90–95%** (curated 30-wave). Stale pre-split O/S in the dossier — fixed
++ validated (killed the 1000%+ split misses).
+
+**Working discipline (load-bearing at 3yr / full-universe scale):** fix known bugs →
+**validate on a stratified small-cap sample** → warm the cache **incrementally**
+(versioned / append-only / resumable, QC checkpoint per batch) → only then scale. **Do NOT
+run the full cache before validating** — a systematic bug baked into the full cache costs
+far more to redo than the trivial validation sample; the cache is incremental, so scaling
+never needs a monolithic redo.
