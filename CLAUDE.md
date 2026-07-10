@@ -70,47 +70,49 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 
-## Commit & versioning convention (THIS REPO — follow exactly)
+## Commit, versioning & handoff convention (follow exactly)
 
-- **main carries ONE commit per session**: `floatN: <session headline>`
-  (N increments once per session; e.g. Session F = 2.4.16, Session G = 2.4.17).
-- **During a session, develop on a session branch** with step commits
-  `floatN.m: <change>` (m = 1, 2, 3, …). Each step commit is small,
-  self-contained, and carries measured results in its message where relevant.
-- **Land on main via GitHub "Squash and merge".** ⚠️ **The squash dialog PREFILLS the
-  commit title from the PR/branch name** (e.g. `Claude/handoff continuation prep … (#2)`)
-  — that is WRONG and must NOT be accepted. **Manually overwrite the title to
-  `floatN: <session headline>`** where:
-  - **N is the session number** — the SAME N as this session's `…N.m` step commits (check
-    `git log --oneline` on the branch; e.g. steps `float19.61–.76` → squash
-    title `float19: …`). Do NOT include the step suffix `.m` in the squash title.
-  - **`<session headline>` SUMMARIZES THE WHOLE SESSION'S NET OUTCOME** — the end result /
-    headline metric achieved ACROSS ALL the step commits — NOT a copy of the last step commit.
-    State the before→after of the session's main metric. (E.g. session 2.4.19 →
-    `float19: float thread — Phase-1 per-ticker float recovery COMPLETE on the
-    150-sample: within-5%-of-DT-float 90.7%→100% (150/150), within-1% 76%→86%; 15 imperfect
-    names solved in isolation.`)
-  (Exact same `floatN` format as every other main commit — check
-  `git log main --oneline` first.) Keep the prefilled list of step messages in the body.
-  A trailing ` (#N)` PR reference is fine. Keep (or tag) the session branch afterwards so the
-  step-by-step history survives the squash. If the title was already merged wrong, fix it by
-  amending the squash commit on main and force-pushing (message-only rewrite).
-- In committed docs, reference **step-commit numbers (2.4.N.m) or branch names, not
-  raw hashes** — squashing/rebasing invalidates hashes.
-- `version.txt` is user-maintained — do not update it.
-- Never commit credentials (`sapi.txt`/`mapi.txt`/`dbapi.txt`), `data/`, `*.jsonl`,
-  or bulk artifacts (see `.gitignore` and `REBUILD.md`).
+### Sessions and steps
+- `main` carries ONE commit per session: `floatN: <session headline>` (N increments once per session).
+- Work each session on a branch named `floatN`, committing small self-contained STEPS
+  `floatN.m: <change>` (m = 1, 2, 3…), each carrying before→after numbers where relevant.
+  Commit steps FREQUENTLY so a crash/restart/compression loses no progress.
 
-**ON STARTUP / AFTER ANY CONTEXT COMPRESSION:** before acting, re-read the latest
-`FLOAT_HANDOFF_*` — its **§Durable Knowledge** (the load-bearing facts) and its
-**§current state / in-progress** (the live work state). Conversation memory may be
-summarized lossily; the committed handoff + git history are the source of truth.
+### Landing on main (squash-and-merge)
+- Land via squash-merge. SET THE SQUASH TITLE EXPLICITLY to `floatN: <session headline>` —
+  do NOT accept GitHub's prefill (it defaults to the branch/PR name, which is wrong). The
+  headline summarizes the WHOLE SESSION's net outcome (before→after of the main goal/metric),
+  not the last step. Keep the prefilled step-message list in the body.
+- PRESERVE STEP HISTORY: squashing drops the per-step commits from `main`. Before deleting the
+  session branch, tag its tip (`floatN-steps`) and push the tag — or just keep the branch. That
+  tag/branch is the only durable record of the step-by-step diffs.
+- In committed docs, reference step numbers (`floatN.m`), branch, or tag names — NOT raw commit
+  hashes (squash/rebase invalidates hashes).
 
-**Working rules:**  Commit each self-contained step as
-`floatN.m` with before/after numbers; **commit working state
-frequently** (so a compression/restart loses no progress); keep the latest handoff's
-current-state section fresh.
+### main mirroring
+- Keep local `main` a mirror of the remote: sync with `git pull --ff-only` (fast-forwards a
+  lagging `main`; refuses if `main` diverged — a divergence means something landed on `main`
+  that shouldn't have; investigate, don't force). After any squash-merge, `git rev-parse main`
+  must equal `git rev-parse origin/main`.
 
+### Reproducibility (per landed commit)
+- Maintain `REBUILD.md` at repo root: how to rebuild non-git artifacts (data, caches, derived
+  outputs); required credentials/env/services and where each goes; pinned params (date ranges,
+  seeds, configs); how to verify a rebuild matches; non-determinism caveats.
+- `.gitignore` must exclude bulk data / binary caches, credentials & secrets, build artifacts,
+  logs. NEVER commit secrets (`sapi.txt`/`mapi.txt`/`dbapi.txt`), `data/`, `*.jsonl`, or files
+  over the size limit (10 MB). Leave human-maintained version files (`version.txt`) alone.
+- Pin dependency versions (`requirements.txt`/`pyproject.toml`/`package.json` + lockfiles).
+
+### Handoff (source of truth across sessions)
+- Maintain the handoff doc (`FLOAT_HANDOFF_*.md`) with two sections:
+  - **§Durable Knowledge** — cumulative load-bearing facts. Append/merge; NEVER wipe. Mark a
+    fact `superseded by … (reason)` or correct one proven wrong (say why) — never silently drop.
+  - **§Current state / in-progress** — a snapshot of "now"; rewrite each update.
+- Commit handoff updates frequently.
+- ON STARTUP / AFTER ANY CONTEXT COMPRESSION, before acting: re-read the latest `FLOAT_HANDOFF_*.md`
+  (both sections). Conversation memory may be summarized lossily; the committed handoff + git
+  history are the source of truth.
 ----
 
 
@@ -131,10 +133,13 @@ tail (foreign/ADS, reverse splits, multi-class, micro-cap dilution).
 **Benchmark:** score accuracy vs the **1,025 LLM-derived labels** (`float_is.csv`, ~95%
 accurate vs DT, on the right dates) — NOT DT (DT = coarse single-date O/S cross-check only).
 
-**Current state:** system built + audited (float24). Cold/unwarmed accuracy on the hard
-small-cap tail ≈ **71% within-10%** (lower bound vs labels, after the gate + dossier fixes);
-warm-replay path ≈ **90–95%** (curated 30-wave). Stale pre-split O/S in the dossier — fixed
-+ validated (killed the 1000%+ split misses).
+**Current state:** system built + audited (float24) + cold-path hardened (float25). HONEST
+FRESH-RUN small-cap accuracy ≈ **65% within-10%** vs labels (cold AND warm — **warming is a COST
+optimization, not accuracy**); **GATE(<20M) ≈ 96%**; by size 58% micro → 78% large. The prior
+71% / 90–95% were optimistic dev-sample numbers. Real cost ≈ **$2–3K/yr** (~$7K/3yr backtest),
+NOT $300–600. Biggest accuracy lever = **fuller dossiers** (62→~85% est, a cost trade); DT is
+~90–95% self-consistent. Cache = float24 baseline (33 recipes; production NOT warmed). Full
+detail: `STATUS.md` §11 "float25".
 
 **Working discipline (load-bearing at 3yr / full-universe scale):** fix known bugs →
 **validate on a stratified small-cap sample** → warm the cache **incrementally**

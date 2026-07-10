@@ -7,73 +7,85 @@
 
 ---
 
-## ▶▶ LATEST — START HERE (updated 2026-06-28)
+## ▶▶ LATEST — START HERE (updated 2026-06-29, session float25)
 
-**You are resuming after a COST/ACCURACY AUDIT + ENGINE-HARDENING pass.** The in-sample float dataset
-(1,025 labels) was already complete; this session audited the §16 cost-optimization engine, fixed it, and
-resolved the design knobs. **Nothing is running. No work is mid-flight.**
+**You are resuming after `float25`: COLD-PATH HARDENING + an honest, untainted COST/ACCURACY BENCHMARK.**
+`float24` (the audit + 45 fixes) is MERGED on `main`. This session added 4 engine/doc fixes and — the main
+outcome — measured the cost-effective system's REAL small-cap accuracy on FRESH HELD-OUT samples (the earlier
+71% / 90–95% were optimistic dev-sample numbers; the user flagged the tampering risk of re-scoring fixed
+samples). **Nothing is running. No work is mid-flight.**
 
-**WHERE THINGS STAND**
-- Git: on branch **`audit-fixes`** — **11 commits ahead of `main`, clean tree, NOT merged.** The production
-  data files (`float_is.csv`, `recipes.json`, `holder_registry.json`, `_recipes_emitted.json`) are UNCHANGED
-  vs `main` — the fixes change engine BEHAVIOR going forward, not existing labels/cache.
-- A multi-agent audit (12 module finders + adversarial verify) found **50 verified defects** (3 critical,
-  12 high). **45 fixed**; 3 design knobs resolved (F27/F48 = no-change, F28 = implemented); **2 left UNFIXED
-  on purpose** (F44, F34 — each proposed fix adds a NEW regression; both LOW/latent).
-- **3 criticals CLOSED:** wrong-entity point-in-time CIK resolution; 13F false-passive (a control person/
-  family vehicle auto-kept in float); SPAC/IPO carried-float with no de-SPAC/redemption/6-K staleness.
-- **Accuracy was overstated** — it had been scored vs O/S, not the float. Corrected free-replay accuracy
-  (FLOAT denominator): **~86% within-10% / ~13% miss / median 0.23%** (self-referential sim, 383 later-days);
-  **~91% within-10%** (21/23 free) on the 33 REAL emitted recipes (post-fix sweep). The >10% tail is mostly
-  foreign/ADS SIM ARTIFACTS (the sim carries no ADS ratio; real recipes do). Accuracy is **label-bounded**
-  (the labels ARE the ground truth = the ceiling).
-- **Cost is NOT verified** — the OOS cost test (original STEP 2) has never been run. Estimate ~$300–600/yr.
+**GIT STATE**
+- `main` carries `float24` then `float25` (both squash-landed). The old note here that said "on branch
+  audit-fixes, NOT merged" is **SUPERSEDED** — float24 merged cleanly.
+- float25 step commits `float25.1–.5` (branch `float25`, formerly `cold-path-hardening`); step history in tag
+  **`float25-steps`**.
+- The production cache (`recipes.json` / `_recipes_emitted.json` / `holder_registry.json`) is UNCHANGED vs
+  float24 (**33 recipes**). This session DERIVED ~189 fresh small-cap recipes for BENCHMARKING only — they were
+  QC-flagged (below) and deliberately NOT committed. The raw per-agent recipes survive on disk in the
+  gitignored `engine/data/_cache/emitted/` if ever needed.
+
+**HEADLINE FINDINGS (load-bearing — full detail in §11 "float25")**
+- **Honest small-cap accuracy ≈ 65% within-10% vs the labels** (fresh 300 cold + fresh 149 warm, untainted).
+  Cold by size: **58% micro (<5M) → 66% small → 78% large (>50M)**. **GATE(<20M) decision ≈ 96%** (a
+  float<20M strategy is fine; exact-float strategies are noisier).
+- **Warming does NOT improve accuracy — it's a COST optimization.** Warm ≈ cold (~65%) because BOTH paths use
+  the same Opus derivation on hard small caps; the recipe just caches it for free replay. **SUPERSEDES the
+  §11 "warm-replay ~90–95%" claims FOR SMALL CAPS** (those were a curated/stratified-easy dev sample).
+- **Cost/accuracy frontier:** the CHEAP cost-system (compressed dossier) ≈ 65% vs labels; the CAREFUL
+  full-filing derivation that made the labels ≈ 90–95% vs DT. The ~30-pt gap IS the cost optimization.
+  Biggest accuracy lever = **fuller dossiers (62→~85% est, costs more tokens = a direct trade)**. Pure-win
+  cost levers (cheaper, no accuracy loss) = registry recall + fewer false deferrals.
+- **Real cost ≈ $1.19/derive (~40K tokens Opus).** Cache reuse on VOLATILE trade-days only ~21–34% → cost
+  **~$2–3K/yr (~$7K for a 3-yr small-cap backtest)**, NOT the old $300–600 (which assumed high reuse on a
+  stable full panel; $300–600 = the SAME recipe-cache method, optimistic-reuse cost).
+- **DT is ~90–95% self-consistent** (not a perfect oracle); our labels reproduce DT ~95–100% within-5%.
+- **Error shape (small caps):** median 3.7% / 0.16M shares, but a fat right tail (p95 ≈ 248% / 9M shares) —
+  the risk is a minority of micro-cap foreign/split/control-fork blowups, not typical noise.
+
+**WHAT float25 CHANGED (code)**
+- `engine/det_float.py` (float25.1): `is_confident` now ABSTAINS on reverse-split / stale-XBRL / foreign O/S
+  (ports the audit's split guard to the COLD gate via a new `_reverse_split_since` + `+split`/`+staleos`/
+  `+foreignos` tokens); `compressed_dossier` surfaces a loud post-split/foreign warning so the LLM tail stops
+  anchoring on stale O/S. Free det leg 63→75%; cold system 67→71% (dev sample). Accuracy-safe (only abstains more).
+- `workflows/recipe_emit_wave.js` (float25.3): rolling 12-worker pool (no chunk-barrier; durable records keep
+  it resume-safe).
+- `engine/qc_recipes.py` (float25.4, NEW): recipe-O/S QC gate — **ERROR** (fresh single-class XBRL contradicts
+  recipe os_M >2x → CLRO/GCTK) + **VERIFY** (det O/S-risk regime → SST pre-split etc). Run before caching any
+  warm batch. On the fresh warm cache it flagged **2 ERROR + 26 VERIFY**.
+- `CLAUDE.md` (float25.2): CURRENT GOALS block (small-cap point-in-time float; validate→warm-incrementally→scale).
 
 **READ THESE, IN ORDER, TO CONTINUE**
-1. This block, then **`STATUS.md` §11** — search for "**2026-06-26 — COST/ACCURACY AUDIT**" (the fix record)
-   and the "**RESUME HERE (next session)**" block just above it (the original warm → OOS plan + harness).
-2. **`_AUDIT_FIXES.md`** — per-finding tracker (F01..F50: status `[x]/[-]`, severity, commit). 45 done, 5 `[-]`.
-3. **`_AUDIT_2026-06-26.md`** — full verified-findings detail (what / impact / fix / verifier note per finding).
-4. `git log main..HEAD --oneline` — the 11 commits (one per audit group A–I + 2 design/docs).
-5. **`engine/FLOAT_PROTOCOL.md`** + **`FLOAT_PLAYBOOK.md`** — the float-derivation method (unchanged).
-6. **Verify env** (~1 min): `cd engine && PYTHONUTF8=1 <py> -c "import recipe_cache,det_float,holder_registry,edgar; print('ok')"`
+1. This block, then **§11 "float25 (2026-06-29)"** (detailed numbers + the levers/frontier + reproduce notes).
+2. **`CLAUDE.md`** — commit/handoff convention + CURRENT GOALS.
+3. **`engine/qc_recipes.py`** + **`engine/det_float.py`** (the float25 code) if touching the engine;
+   **`_AUDIT_FIXES.md`** / **`_AUDIT_2026-06-26.md`** for the float24 audit fixes.
+4. **`REBUILD.md`** — rebuild/verify; **`engine/FLOAT_PROTOCOL.md`** + **`FLOAT_PLAYBOOK.md`** — the method.
+5. **Verify env** (~1 min): `cd engine && PYTHONUTF8=1 <py> -c "import recipe_cache,det_float,holder_registry,edgar,qc_recipes; print('ok')"`
    where `<py>` = `C:/Users/explo/claude2/claudebacktest_init2-2.4/.venv/Scripts/python.exe` (bare `python` is
    the broken Store stub; always prefix `PYTHONUTF8=1`).
 
-**KEY FILES TOUCHED THIS PASS** (full list/why in `_AUDIT_FIXES.md`): engine — `recipe_cache.py` (replay
-guards: spac/ipo+6-K staleness, frozen-XBRL age, positive-anchor, native-unit ADS, F28 low-float insider-drift),
-`holder_registry.py` (false-passive + 13D-gate), `edgar.py` (point-in-time CIK + ordering), `det_float.py`
-(ipo abstain, split-basis, regex_os authorized-vs-outstanding), `float_from_filings.py`, `_widen_probe.py`,
-`_cik_probe.py`, `_formula_probe.py`, scoring (`sim_replay.py`/`calib_band.py`/`bench_full.py`/
-`validate_recipes.py`/`oos_cost.py` — now float-denominator). NEW: `engine/record_recipe.py` (durable
-per-agent recipe write), `engine/calib_dno_drift.py` (D&O-drift analysis). workflows — `recipe_emit_wave.js`
-(durable per-agent record, Opus-pinned, native-unit `os_M`), `parallel_sweep.js` (carry-forward).
-
-**▶ THEN PROMPT THE USER** (the user has been deciding each step; offer these, recommend A→B→C→D, E in parallel):
-> The audit + engine-hardening is complete on branch `audit-fixes`. What next?
-> - **(A) Review / merge `audit-fixes` into `main`** — RECOMMENDED FIRST: large tested change set; merge it as
->   the baseline before any token spend.
-> - **(B) Warm the full-236 production cache** (original STEP 1, now on the hardened engine). Build the
->   remaining list = `_emit_worklist.json` (236 multi-day tickers) MINUS those already in
->   `_recipes_emitted.json`, **but RE-DERIVE the QC-flagged AGENT-ERROR recipes `ARBKL` + `BMGL`** (they are
->   wrong in the cache, not to be skipped). Run `workflows/recipe_emit_wave.js` via the **Workflow tool**, each
->   batch fed via `args` (a `[{t,a}]` list); it is now durable (per-agent `engine/record_recipe.py` → resume =
->   worklist minus recorded), Opus-pinned, 12-at-a-time. Then `cd engine && python merge_emitted.py` →
->   `python validate_recipes.py`. **Max-plan spend ~8–10M tokens — needs explicit user opt-in.**
-> - **(C) OOS cost test** (STEP 2; do AFTER B) — the ONLY non-self-referential cost number. Needs a post-
->   2025-08 month of scanner hits as `_oos_candidates.csv` (cols `ticker,date`; scanner lives in the READ-ONLY
->   sibling `claudebacktest_init2-2.4`). Then `cd engine && python oos_cost.py ../_oos_candidates.csv`.
-> - **(D) Cost optimizations** (after the OOS baseline, all independent of warming): registry recall (13F
->   backbone), cheaper-model tail routing, compressed dossier, event-driven recompute.
-> - **(E) Accuracy beyond the label ceiling** (parallel track): independent ground-truth check — the labels are
->   LLM-derived and never verified vs an external source (DilutionTracker / real float); and a deeper control-
->   judgment label audit (ANNA-class multi-class) by **human/tool, NOT same-model agents** (the 4/7 lesson).
+**▶ THEN PROMPT THE USER** (the user decides each step; options in priority order):
+> `float25` landed the honest numbers: cost-effective small-cap float ≈ **65% within-10% / ~96% gate**, warming
+> is cost-not-accuracy, real cost ~$2–3K/yr. What next?
+> - **(A) Raise accuracy via fuller dossiers** — the biggest lever (62→~85% est). A/B ~30 names compressed-vs-
+>   full dossier (~1.5M tokens) to confirm the lift + cost, then set the production dossier depth. **Recommend
+>   A first** — it fixes the accuracy/cost operating point before any production warm.
+> - **(B) Pure-win cost cuts** (no accuracy loss): registry recall (13F passive backbone) + cut false
+>   deferrals (many `os-uncertain`/`stale-osfact` re-derives are unnecessary); measure the free-fraction lift.
+> - **(C) Deeper micro-cap accuracy audit** — the control-judgment / label-error forks (ANNA-class), by
+>   human/primary-filing review, NOT same-model agents (the 4/7 lesson). Partly bumps the label ceiling.
+> - **(D) Warm the production cache** — ONLY after (A) sets the dossier depth. Run `recipe_emit_wave.js`
+>   (rolling-12) → `qc_recipes.py` → re-derive ERROR+VERIFY → `merge_emitted.py` → commit. **Never commit
+>   unvalidated recipes** (the discipline this session established).
 
 **BLOCKERS / CAVEATS**
-- Nothing blocks the warm. **Cost is unverified** until (C). **Accuracy is label-bounded** — the sim is
-  self-referential (label = recipe), so it proves replay MECHANICS, not absolute truth; see (E).
-- The §16 accuracy figures in the OLDER parts of §11 are **O/S-denominator (overstated)**; the corrected
-  float-denominator numbers live in the 2026-06-26 audit block.
+- The committed cache is the float24 baseline (33 recipes); production is NOT warmed. Warm recipes derived
+  this session were QC-flagged and not committed.
+- Accuracy is still LABEL-BOUNDED (labels ~95% vs DT; the cheap system ~65% vs labels). "65%" is a LOWER BOUND
+  vs true float (label errors on the hard tail count against it).
+- The §16 accuracy figures in the OLDER parts of §11 are float24-era (self-referential sim / curated waves);
+  the float25 block has the honest FRESH-held-out small-cap numbers and supersedes them for small caps.
 - Do NOT update `version.txt` / `v.txt`. Never commit `capi.txt`/`sapi.txt` or `engine/data/_cache/filing_text`.
 
 ---
@@ -433,3 +445,47 @@ of strict numeric order from incremental edits).
   `_recipes_emitted.json` (33 recipes, versioned cache), `holder_registry.json` (135 entities); harness:
   `engine/{sim_replay,calib_band,calib_split,emit_worklist,merge_emitted,dump_filing,apply_qc,audit_os,audit_triage}.py`
   + `workflows/{recipe_emit_wave,label_qc}.js`.
+
+- **§16 float25 (2026-06-29) — HONEST FRESH-RUN COST/ACCURACY + COLD-PATH HARDENING (branch `float25`, tag
+  `float25-steps`).** Measured the cost-effective system on FRESH HELD-OUT small-cap samples — the earlier
+  71% / 90–95% were optimistic dev-sample numbers; the user flagged that re-scoring the fixed samples inflates
+  the number, so this ran fresh names not used to develop the fixes. **These SUPERSEDE the small-cap accuracy
+  claims above.**
+  - **Cold (fresh 300 held-out, small-cap-biased):** **65% within-10%** vs labels (micro <5M **58%**, small
+    5–20M **66%**, mid 20–50M 64%, large >50M **78%**). **GATE(<20M) 96% (207/216).** Det-confident free leg
+    61%, LLM tail 67%. Pure deterministic (no LLM) floor = **38.6%** (81% coverage).
+  - **Warm (fresh 149 small, RAW recipes, untainted):** derivation 67%, free-replay 62.5%, pooled 65.5%
+    (micro 60%, small 71%); free-fraction 34%. **⇒ WARMING ≈ COLD ON ACCURACY — it is a COST optimization, NOT
+    an accuracy one** (both paths use the same Opus derivation; the recipe just caches it for free replay).
+  - **Cost:** ~40K tokens/derive (~$1.19 Opus API; $0 on Max plan). Cache reuse on VOLATILE trade-days ~21%
+    (counting anchors) / 34% (later-days only) → ~$0.93/scanner-hit-day → **~$7K for a 3-yr small-cap backtest
+    (~$2–3K/yr)**. The old "$300–600/yr" = the SAME recipe-cache method under an optimistic-reuse assumption;
+    it holds for a stable full daily PANEL (most days replay free), NOT for volatile trade-days.
+  - **Frontier / levers:** cheap compressed-dossier system ≈ 65% vs labels; CAREFUL full-filing derivation
+    (what made the labels) ≈ 90–95% vs DT — the ~30-pt gap IS the cost optimization. **Biggest accuracy lever =
+    fuller dossiers (62→~85% est, costs more tokens = a direct cost↔accuracy trade).** Pure-win cost levers
+    (cheaper, no accuracy loss): registry recall (13F passive backbone) + cutting false deferrals (many
+    `os-uncertain`/`stale-osfact` re-derives are unnecessary). Most other levers TRADE cost↔accuracy.
+  - **DT self-consistency ≈ 90–95%** (spot-checks: DT wrong on ~2/28 OOS resolvable — CIIT stale O/S, IMG kept
+    control shells — plus several O/S-stale on 6/4). Labels reproduce DT ~95–100% within-5% (150/150 IS; ~26/28
+    OOS). DT ≠ perfect oracle, but it IS the definitional target.
+  - **Error distribution (small caps, n=216):** float error median 3.7% / 0.16M shares; IQR 0.2–27% /
+    0.005–1.16M; p95 248% / 9.2M; mean 70% / 2.8M (heavily right-skewed — micro-cap foreign/split/control-fork
+    tail is the whole risk). O/S: median 9.1M, IQR 4–17M.
+  - **Code (float25.1/.3/.4):** det_float cold-path abstention + dossier split/foreign warning; rolling-12 pool;
+    `engine/qc_recipes.py` QC gate (ERROR = fresh-XBRL contradiction; VERIFY = det O/S-risk regime). QC on the
+    fresh warm cache flagged **2 ERROR (CLRO, GCTK) + 26 VERIFY (incl SST 75M pre-split)**. **Warm recipes NOT
+    committed** (unvalidated); production cache stays the float24 baseline (33 recipes).
+  - **KEY LESSON:** the deterministic `_reverse_split_since` window misses some splits (announcing 8-K outside
+    `[xbrl_filed, asof]`; the XBRL fact can be years stale) — the dossier WARNING helps the LLM but isn't
+    bulletproof (SST still erred through it). The robust fix (not yet built) is to compute + SHOW the post-split
+    O/S in the dossier, not just warn.
+  - **Reproduce:** the fresh-benchmark harness lives in the session scratchpad (regenerable, not committed):
+    cold = sample N held-out labels → `det_float.full` per name (bench_full-style) → LLM tail (llm_tail_cascade-
+    style, rolling-12, hard→Opus/easy→Sonnet, `record_llm.py`) → score by float-size/archetype; warm =
+    `recipe_emit_wave.js` (rolling) → `merge_emitted.py` → `recipe_cache.replay` + score. Numbers above are the
+    committed record.
+- **▶ Next (float25):** priority = (A) fuller-dossier A/B to confirm the 62→~85% accuracy lever + its cost,
+  then set production dossier depth; (B) pure-win cost cuts (registry recall + false-defer reduction); (C)
+  micro-cap control-judgment/label audit (human, not same-model agents); (D) production warm ONLY after (A),
+  gated by `qc_recipes.py` (never commit unvalidated recipes).

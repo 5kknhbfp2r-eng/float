@@ -55,3 +55,10 @@ _labelqc_raw.json
 
 # O/S audit output (regenerable via audit_os.py)
 _audit_os.csv
+
+# --- float25 fresh-benchmark scratch (regenerable via the harness; see STATUS §11 float25) ---
+# per-agent recipe records (folded by merge_emitted.py); LLM-tail float-result CSVs
+engine/data/_cache/emitted/
+_cold_tail_results.csv
+_cold_tail_v2.csv
+_fresh_tail_results.csv

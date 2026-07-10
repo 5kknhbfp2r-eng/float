@@ -11,12 +11,20 @@
 > is only partially warmed (33 of 236 tickers); warming the rest is a one-time LLM step (§4d), not
 > required to run or verify the deterministic paths.
 
+> **2026-06-29 update (float25):** COLD-PATH HARDENING + an honest FRESH-RUN cost/accuracy benchmark.
+> `engine/det_float.py` — `is_confident` abstains on reverse-split/stale-XBRL/foreign O/S (`_reverse_split_since`
+> + `+split`/`+staleos`/`+foreignos`), `compressed_dossier` warns on stale/split O/S. NEW `engine/qc_recipes.py`
+> (recipe-O/S QC gate; run before caching a warm batch). `workflows/recipe_emit_wave.js` — rolling-12 pool.
+> **The committed recipe cache is UNCHANGED (still 33 recipes)** — this session's ~189 warm recipes were for
+> benchmarking, QC-flagged, and deliberately not committed. Honest small-cap accuracy ≈ **65% within-10% /
+> ~96% gate**, warming = cost-not-accuracy, cost ≈ $2–3K/yr — full numbers in `STATUS.md` §11 "float25".
+
 ## 0. What IS vs IS NOT in git
 **IN git (the verification baseline + everything needed to RUN):**
 - Code: `engine/*.py` (EDGAR float tool + §16 engine: `det_float.py`, `recipe_cache.py`,
   `holder_registry.py`, `edgar.py`, `float_gather.py`, `float_from_filings.py`, the `_*_probe.py`
   exclusion machinery, the `calib_*.py` / `bench_*.py` / `sim_replay.py` / `validate_recipes.py` /
-  `emit_worklist.py` / `merge_emitted.py` / `record_recipe.py` / `oos_cost.py` / `audit_*.py` harnesses)
+  `emit_worklist.py` / `merge_emitted.py` / `record_recipe.py` / `qc_recipes.py` / `oos_cost.py` / `audit_*.py` harnesses)
   + root helpers (`record.py`, `record_redo.py`, `triage.py`, `sync_records.py`, `remaining.py`,
   `validate_edgar.py`, `save_receipt.py`, `score_llm.py`, `record_llm.py`).
 - The deliverable: **`float_is.csv`** (master, 1,025 rows), `float_may.csv`, `engine/float_records.csv`.
@@ -132,7 +140,10 @@ if you want to preserve this snapshot's cache. The deterministic `sim_replay.py`
   / median ~0.23%** on the FLOAT denominator (`err_float_rel`). The >10% tail is dominated by foreign/ADS
   SIM ARTIFACTS (the label-stand-in sim carries no ADS ratio; real recipes do). Small drift vs these
   numbers is fine (live EDGAR O/S can shift, §6); a large regression means an engine/guard change.
-- **Engine import smoke test:** `cd engine && PYTHONUTF8=1 python -c "import recipe_cache,det_float,holder_registry,edgar,_widen_probe,_formula_probe,float_from_filings,record_recipe; print('ok')"`.
+- **Engine import smoke test:** `cd engine && PYTHONUTF8=1 python -c "import recipe_cache,det_float,holder_registry,edgar,_widen_probe,_formula_probe,float_from_filings,record_recipe,qc_recipes; print('ok')"`.
+- **float25 QC gate:** `cd engine && PYTHONUTF8=1 python qc_recipes.py` runs clean on the committed 33-recipe
+  cache (flags any recipe whose os_M isn't corroborated by a fresh single-class XBRL, or sits in a split/foreign
+  O/S-risk regime). Use it before committing any warm batch — never cache an ERROR-flagged recipe.
 
 ## 6. Non-determinism / drift caveats (READ before trusting a re-derive)
 - **LLM derivation is non-deterministic.** Re-running the sweep yields slightly different exact floats on
