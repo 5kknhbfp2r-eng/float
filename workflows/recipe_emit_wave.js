@@ -49,17 +49,23 @@ JSON
 It writes engine/data/_cache/emitted/${it.t}.json (idempotent).`
 
 phase('Emit')
-const CONC = 12                                              // agents at a time (CLAUDE.md cap)
+const CONC = 12                                              // agents ALWAYS active (CLAUDE.md cap)
+// Rolling worker-pool, NOT chunk-barrier: each of the 12 workers grabs the next ticker the instant it
+// finishes, so a slow straggler never idles the other 11 slots. Interruption-safe regardless — every
+// agent durably records its recipe (record_recipe.py) the moment it derives, so resume = worklist minus
+// recorded (a stop loses nothing whether chunked or rolling).
 const out = []
-for (let i = 0; i < ITEMS.length; i += CONC) {
-  const chunk = ITEMS.slice(i, i + CONC)
-  const recipes = await parallel(chunk.map((it) => () =>
+let next = 0, done = 0
+async function worker() {
+  while (next < ITEMS.length) {
+    const it = ITEMS[next++]
     // (F25) pin Opus + high effort: the recipe is the anchor every later day replays from, and the
     // hard archetypes (foreign/ADS, multi-class, split) are exactly where the weaker tier mis-derives.
-    agent(prompt(it), { label: `emit:${it.t}`, phase: 'Emit', schema: SCHEMA, model: 'opus', effort: 'high' })
-      .then((r) => (r ? { t: it.t, a: it.a, recipe: r } : null))
-  ))
-  out.push(...recipes.filter(Boolean))
-  log(`emitted ${out.length}/${ITEMS.length}`)
+    const r = await agent(prompt(it), { label: `emit:${it.t}`, phase: 'Emit', schema: SCHEMA, model: 'opus', effort: 'high' })
+      .then((r) => (r ? { t: it.t, a: it.a, recipe: r } : null)).catch(() => null)
+    if (r) out.push(r)
+    log(`emitted ${++done}/${ITEMS.length}`)
+  }
 }
+await Promise.all(Array.from({ length: Math.min(CONC, ITEMS.length) }, worker))
 return out

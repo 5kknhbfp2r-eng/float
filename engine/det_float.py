@@ -259,6 +259,37 @@ def strat_13dg(text, gm, os_, foreign, f13, asof):
                   "n13": len(f13)}
 
 
+# ----------------------------------------------------------------------------- L8: reverse-split staleness
+# Ported from recipe_cache._split_in_window (can't import it — recipe_cache imports det_float -> circular).
+# A reverse split / consolidation filed AFTER the XBRL O/S fact (<= asof) means the dei O/S is a STALE
+# pre-split count -> abstain (the HCWB 6539% / AEHL 1320% / NXTC 1064% failures the cold gate shipped 'ok').
+_RS = re.compile(r"reverse\s+(?:stock\s+)?split"
+                 r"|\b(?:share|stock|ordinary[ -]?share|capital)\s+consolidation\b"
+                 r"|\bshare\s+subdivision\b", re.I)
+_RS_RATIO = re.compile(r"\b(?:1[-\s]?for[-\s]?\d{1,3}|\d{1,3}[-\s]?for[-\s]?1|1[-:]\s?\d{1,3})\b", re.I)
+_RS_MEMO = {}
+
+
+def _reverse_split_since(cik, since, asof):
+    """True if a reverse-split/consolidation 8-K or 6-K is filed in [since, asof]."""
+    key = (int(cik), since, asof)
+    if key in _RS_MEMO:
+        return _RS_MEMO[key]
+    hit = False
+    for f in edgar.query(cik, ["8-K", "8-K/A", "6-K", "6-K/A"], asof, size=200):
+        if not (since <= f["filedAt"][:10] <= asof):
+            continue
+        try:
+            t = fg._text(f)
+        except Exception:
+            continue
+        if _RS.search(t) and _RS_RATIO.search(t):
+            hit = True
+            break
+    _RS_MEMO[key] = hit
+    return hit
+
+
 def full(ticker, asof, cik=None):
     """Returns dict with float_det (millions) + diagnostics, or {'cls': <fail>}."""
     cik = cik or fg.resolve_cik(ticker, asof)
@@ -278,6 +309,16 @@ def full(ticker, asof, cik=None):
         # (XBRL is the more precise source, so a small gap means XBRL is fine -> don't abstain)
         if abs(x["val_M"] - g["val_M"]) / max(x["val_M"], g["val_M"]) > 0.30:
             osflag += "+osdisagree"
+    # L8: the O/S fact can be a STALE PRE-SPLIT count — a reverse split / consolidation filed after it
+    # (<= asof) makes the dei O/S wrong by the split ratio (the cold gate shipped HCWB/NXTC/AEHL as 'ok').
+    _osfiled = (x or {}).get("filed") or (g or {}).get("filed")
+    if _osfiled and _reverse_split_since(cik, _osfiled, asof):
+        osflag += "+split"
+    # L8: a frozen/old XBRL O/S fact (> 300d) is likely superseded by a split/offering -> abstain (the
+    # audit's stale-osfact guard, ported from the replay path to the cold deterministic gate).
+    _osend = (x or {}).get("end")
+    if _osend and (_dt.date.fromisoformat(asof) - _dt.date.fromisoformat(_osend)).days > 300:
+        osflag += "+staleos"
     # L2 basis router: SPAC / fresh-IPO are whole-float bases, not D&O+holders
     broute, bfloat = basis_route(cik, asof, os_)
     if broute:
@@ -290,6 +331,8 @@ def full(ticker, asof, cik=None):
     form, filed = f["formType"], f["filedAt"][:10]
     text = fg._text(f).translate(wp.ZW)
     foreign = form in ("20-F", "20-F/A")
+    if foreign:
+        osflag += "+foreignos"   # 20-F: ordinary-vs-ADS / Item-7 basis unreliable deterministically -> abstain
     # L8: very stale ownership filing (the ALCE lesson — holders likely diluted since)
     if (_dt.date.fromisoformat(asof) - _dt.date.fromisoformat(filed)).days > 550:
         osflag += "+stale"
@@ -370,6 +413,16 @@ def compressed_dossier(ticker, asof, cik=None):
                  + (f", {x['n_at_pick']} classes at this date!)" if x.get('n_at_pick', 1) > 1 else ")"))
     if g:
         L.append(f"O/S (regex cross-check, latest periodic): {g['val_M']:.3f}M  [{g['form']} {g['filed']}]")
+    # ⚠ STALE-O/S WARNINGS — the #1 cold-tail failure is the agent anchoring on a pre-split / stale XBRL
+    # O/S shown above. Surface the det gate's split/staleos/foreign flags LOUDLY so the agent re-fetches.
+    _cf = d.get("conf", "")
+    if "split" in _cf or "staleos" in _cf:
+        L.append("  ⚠ REVERSE-SPLIT / STALE O/S: a reverse split or consolidation was filed AFTER the O/S "
+                 "fact above — the XBRL/regex O/S is likely PRE-SPLIT and WRONG by the split ratio. Do NOT "
+                 "use it; find the CURRENT post-split share count from the latest 8-K / 10-Q / 6-K cover.")
+    if "foreignos" in _cf or "ads" in _cf:
+        L.append("  ⚠ FOREIGN/ADS: the dei O/S may be a stale annual ordinary count. Use the ordinary-share "
+                 "O/S from the latest 20-F/6-K/F-3 cover, and if the listed unit is an ADS divide by the ratio.")
     if d.get("cls") == "ok":
         L.append(f"DETERMINISTIC: float~{d['float_det']:.2f}M = O/S {d['os']:.2f} - D&O {d['g_exo']:.2f} "
                  f"- control {d['strat']:.2f}   conf={d['conf']}")
@@ -405,7 +458,8 @@ def compressed_dossier(ticker, asof, cik=None):
 # Single canonical definition of "trust the deterministic float" — used by the benchmark AND the
 # future LLM router. Accuracy is preserved by abstaining on EVERY uncertain signal -> the LLM.
 ABSTAIN_TOKENS = ("multiclass", "nogroup", "misparse", "nil-group", "item7", "spac", "ipo",
-                  "scaled", "ads", "addrisk", "osdisagree", "stale", "nosplitbasis")
+                  "scaled", "ads", "addrisk", "osdisagree", "stale", "nosplitbasis",
+                  "split", "staleos", "foreignos")
 
 
 def is_confident(d):
